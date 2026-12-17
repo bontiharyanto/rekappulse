@@ -1,0 +1,49 @@
+# MASTER PROMPT: Enterprise Personnel Monthly Report & Excel Reconciliation System
+
+Act as a Principal Full-Stack Software Architect. Build a production-ready web application for managing **Personnel Monthly Reports, Excel-Based Attendance/Leave/Overtime Reconciliation, Standardized PDF/Excel Reporting, and Multi-Stage Approval Workflows**.
+
+## 1. Tech Stack & Architecture
+- **Frontend:** Next.js (App Router, TypeScript), Tailwind CSS, shadcn/ui, Lucide Icons, React Hook Form + Zod.
+- **Backend:** Python FastAPI (async, Pydantic v2, SQLAlchemy 2.0, Alembic) with background task support.
+- **Database:** PostgreSQL 16.
+- **File Processing & Export:** `pandas` + `openpyxl` for configurable Excel ingestion & multi-sheet Excel export; `WeasyPrint` (HTML/CSS to PDF) for pixel-accurate standardized PDF reports.
+- **Auth & Security:** RBAC (`PERSONNEL`, `ADMIN`, `REVIEWER_L1`, `PROJECT_MANAGER`), JWT auth, strict project/tenant isolation, and immutable audit logs after submission.
+
+## 2. Core Domain Model (PostgreSQL Schema)
+Design and implement migrations for the following core entities:
+1. `users`: `id`, `employee_code`, `full_name`, `email`, `password_hash`, `role`, `job_title`, `division`, `is_active`.
+2. `reporting_periods`: `id`, `name` (e.g., "10 September - 9 Oktober 2026"), `start_date`, `end_date`, `status` (`OPEN`, `CLOSED`), `holidays_json` (array of holiday dates).
+3. `monthly_reports`: `id`, `user_id`, `period_id`, `status` (`DRAFT`, `SUBMITTED`, `NEED_REVISION`, `REVIEWED_L1`, `APPROVED`), `submitted_at`, `approved_at`, `locked_at`.
+4. `report_assignments`: `id`, `report_id`, `task_name`, `task_type` (`P`, `A`, `R`), `status_code` (`DONE`, `AS`, `OS`, `BS`, `NS`), `team_members_json` (`DD`, `AD`, `M`), `schedule_matrix_json` (weeks M1-M4 across -1, current, and +1 month with phase colors), `weight_pct` (numeric, sum must equal 100), `activity_log`, `issue_resolution`, `pending_issue_plan`.
+5. `daily_logs`: `id`, `report_id`, `log_date`, `day_status` (`WFO`, `WFH`, `PDDN`, `CUTI`, `SAKIT`, `LIBUR`), `clock_in`, `clock_out`, `overtime_start`, `overtime_hours`, `daily_activity_notes`.
+6. `excel_mapping_templates`: `id`, `name`, `source_category` (`ABSENSI`, `CUTI_SAKIT`, `FORM_LEMBUR`, `FORM_PDDN`), `column_map_json` (maps Excel headers to canonical fields), `header_row_index`.
+7. `uploaded_excel_batches`: `id`, `period_id`, `template_id`, `source_category`, `file_name`, `file_hash`, `status` (`STAGED`, `COMMITTED`), `uploaded_by`, `created_at`.
+8. `external_excel_records`: `id`, `batch_id`, `user_id`, `record_date`, `source_category`, `raw_status`, `clock_in`, `clock_out`, `overtime_hours`, `reference_no`, `notes`, `is_valid`, `parse_error`.
+9. `reconciliation_flags`: `id`, `report_id`, `daily_log_id`, `rule_code`, `severity` (`WARNING`, `CRITICAL`), `message`, `personnel_clarification`, `is_resolved`, `resolved_by`.
+10. `approval_logs`: `id`, `report_id`, `step_level`, `actor_id`, `action` (`SUBMIT`, `REQUEST_REVISION`, `APPROVE_L1`, `APPROVE_FINAL`), `comment`, `line_item_ref`, `created_at`.
+11. `audit_trails`: `id`, `entity_name`, `entity_id`, `changed_by`, `old_value_json`, `new_value_json`, `changed_at`.
+
+## 3. Core Business Logic & Rule Engine
+Implement a deterministic `ReconciliationService` that evaluates each `monthly_report`:
+- **Rule 1 (`ATTENDANCE_MISMATCH`):** Compare `daily_logs` against `ABSENSI` records for the same `user_id` & `log_date`. Flag if `day_status` differs or `clock_in`/`clock_out` differs by > 15 minutes.
+- **Rule 2 (`LEAVE_CONFLICT`):** If `CUTI_SAKIT` record exists for `log_date`, flag `CRITICAL` if `daily_logs` claims `WFO`, `WFH`, `PDDN`, or `overtime_hours > 0`.
+- **Rule 3 (`OVERTIME_UNVERIFIED`):** If `daily_logs.overtime_hours > 0` or work is logged on a `LIBUR`/weekend date, flag if `daily_activity_notes` is empty or does not match an uploaded `FORM_LEMBUR` record (when required).
+- **Rule 4 (`PDDN_MISMATCH`):** If `FORM_PDDN` record exists for `log_date`, flag if `daily_logs.day_status != 'PDDN'`.
+- **Rule 5 (`WEIGHT_SUM_INVALID`):** Block report submission unless `SUM(report_assignments.weight_pct) == 100`.
+
+## 4. Key UI Views to Build
+1. **Admin Excel Ingestion & Column Mapper Wizard:** Upload `.xlsx`/`.csv`, select header row, map columns interactively, preview staged rows with validation badges, and commit to period data.
+2. **Personnel Monthly Report Editor:**
+   - Tab 1: **Informasi & Jadwal Penugasan** (editable table with inline percentage validator = 100%, status color legend, and interactive `-1` to `+1` month M1–M4 Gantt phase selector).
+   - Tab 2: **Rincian Absen & Lembur Harian** (auto-populated calendar for the period with color-coded rows: blue for WFH/PDDN, red for Libur, inline reconciliation flag alerts, and clarification modal).
+3. **Reconciliation & Approval Workbench (Reviewer / PM):** Split-screen view showing flagged discrepancies, summary metrics (total WFO, WFH, PDDN, Cuti, Sakit, Overtime hours), line-item revision comments, and multi-stage approval buttons.
+4. **Standardized PDF & Team Excel Export:** Generate a clean, formal PDF matching corporate monthly personnel report layout (including signature blocks) plus a consolidated team Excel summary.
+
+## 5. Execution Phases
+Build iteratively in 4 clean milestones:
+- **Milestone 1:** Project setup, Docker Compose (PostgreSQL + FastAPI + Next.js), Auth/RBAC, and Database Migrations + Seed Data (sample period 10 Sep - 9 Oct).
+- **Milestone 2:** Configurable Excel Uploader, Column Mapper, Staging Preview, and Reconciliation Rule Engine with unit tests.
+- **Milestone 3:** Personnel Monthly Report Editor UI (Assignments + Schedule Matrix + Daily Logs) and Exception Resolution flow.
+- **Milestone 4:** Multi-stage Approval Workflow, Audit Trail, Standardized PDF Report Generator, and Team Summary Dashboard.
+
+Start by generating the complete repository folder structure, `docker-compose.yml`, SQLAlchemy models, and Alembic initial migration for Milestone 1.
