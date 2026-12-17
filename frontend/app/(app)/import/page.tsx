@@ -192,6 +192,18 @@ export default function ImportPage() {
         <p className="mt-1 text-sm text-muted-foreground">
           Pilih baris header, petakan kolom, tinjau lencana validasi, lalu komit ke periode.
         </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {[
+            ["/templates/template-absensi.xlsx", "Template absensi"],
+            ["/templates/template-cuti-sakit.xlsx", "Template cuti / sakit"],
+            ["/templates/template-lembur.xlsx", "Template lembur"],
+            ["/templates/template-pddn.xlsx", "Template PDDN"],
+          ].map(([href, label]) => (
+            <a key={href} href={href} className="rounded-md border bg-card px-3 py-1.5 text-sm hover:bg-muted">
+              {label}
+            </a>
+          ))}
+        </div>
       </div>
       {error && <p className="text-sm text-destructive">{error}</p>}
       <Card>

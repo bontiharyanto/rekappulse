@@ -24,7 +24,7 @@ Shared development password: `RekapPulse!2026`
 | Personnel | andi@rekappulse.id |
 | Personnel | siti@rekappulse.id |
 
-Seeded period: **10 September - 9 Oktober 2026** (open), with `2026-09-28` stored as a configured holiday. Andi Pratama has one draft report. Change `JWT_SECRET` before any shared deployment.
+Seeded period: **10 September - 9 Oktober 2026** (open), with `2026-09-28` as a holiday. Andi Pratama's draft balances to 100 and matches the committed Excel, including WFH on 10 Sep, PDDN on 16 Sep, leave on 18 Sep, and verified overtime on 21 Sep. Siti Rahma's draft is the exception set: weights total 90, plus attendance, leave, overtime, and PDDN mismatches. Re-running `python -m app.seed` fills anything missing and refreshes flags. Change `JWT_SECRET` before any shared deployment.
 
 ## Checks
 
