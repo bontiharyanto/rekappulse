@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ApiError, api, apiForm } from "@/lib/api";
+import { ApiError, api, apiForm, downloadApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { isAdmin } from "@/lib/labels";
 import type { Period } from "@/lib/types";
@@ -193,15 +193,17 @@ export default function ImportPage() {
           Pilih baris header, petakan kolom, tinjau lencana validasi, lalu komit ke periode.
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
-          {[
-            ["/templates/template-absensi.xlsx", "Template absensi"],
-            ["/templates/template-cuti-sakit.xlsx", "Template cuti / sakit"],
-            ["/templates/template-lembur.xlsx", "Template lembur"],
-            ["/templates/template-pddn.xlsx", "Template PDDN"],
-          ].map(([href, label]) => (
-            <a key={href} href={href} className="rounded-md border bg-card px-3 py-1.5 text-sm hover:bg-muted">
-              {label}
-            </a>
+          {CATEGORIES.map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className="rounded-md border bg-card px-3 py-1.5 text-sm hover:bg-muted"
+              onClick={() =>
+                downloadApi(`/api/v1/excel/export/${value}`, `${value}.xlsx`).catch((err: Error) => setError(err.message))
+              }
+            >
+              Ekspor {label}
+            </button>
           ))}
         </div>
       </div>

@@ -7,6 +7,7 @@ from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,6 +19,7 @@ from app.models.period import ReportingPeriod
 from app.models.user import User
 from app.schemas.excel import BatchRead, FieldCatalog, StagedRecordRead, TemplateRead, WorkbookInspect
 from app.services.excel_ingest import CANONICAL_FIELDS, REQUIRED_FIELDS, load_table, parse_mapped_rows, preview_rows, suggest_header_row
+from app.services.excel_templates import build_template_workbook
 
 router = APIRouter(prefix="/excel", tags=["excel"])
 
@@ -101,6 +103,19 @@ async def field_catalog(_: User = Depends(require_roles(*READ_ROLES))) -> FieldC
     return FieldCatalog(
         fields=CANONICAL_FIELDS,
         required={key: sorted(value) for key, value in REQUIRED_FIELDS.items()},
+    )
+
+
+@router.get("/export/{source_category}")
+async def export_template(
+    source_category: SourceCategory,
+    _: User = Depends(require_roles(*READ_ROLES)),
+) -> Response:
+    filename = f"{source_category.value}.xlsx"
+    return Response(
+        content=build_template_workbook(source_category),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarRange, FileSpreadsheet, LayoutDashboard, LogOut, Users } from "lucide-react";
+import { CalendarRange, ClipboardCheck, FileSpreadsheet, LayoutDashboard, LogOut, Table2, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -13,6 +13,8 @@ import { cn } from "@/lib/utils";
 const LINKS = [
   { href: "/dashboard", label: "Dasbor", icon: LayoutDashboard, usersOnly: false, adminOnly: false },
   { href: "/periods", label: "Periode", icon: CalendarRange, usersOnly: false, adminOnly: false },
+  { href: "/review", label: "Persetujuan", icon: ClipboardCheck, usersOnly: true, adminOnly: false },
+  { href: "/team", label: "Rekap tim", icon: Table2, usersOnly: true, adminOnly: false },
   { href: "/import", label: "Impor Excel", icon: FileSpreadsheet, usersOnly: false, adminOnly: true },
   { href: "/users", label: "Pengguna", icon: Users, usersOnly: true, adminOnly: false },
 ];
@@ -47,7 +49,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <nav className="flex gap-1 md:mt-8 md:block md:space-y-1">
             {links.map((link) => {
               const Icon = link.icon;
-              const active = pathname === link.href;
+              const active = pathname === link.href || pathname.startsWith(`${link.href}/`);
               return (
                 <Link
                   key={link.href}
@@ -85,7 +87,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             Keluar
           </button>
         </header>
-        <main className="mx-auto max-w-6xl px-5 py-6">{children}</main>
+        <main className="mx-auto max-w-7xl px-5 py-6">{children}</main>
       </div>
     </div>
   );

@@ -1,164 +1,214 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ApiError, api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { REPORT_STATUS_LABEL, formatDate, isAdmin } from "@/lib/labels";
-import type { Period, ReportSummary } from "@/lib/types";
+import { REPORT_STATUS_LABEL, RULE_LABEL, formatDate, isAdmin } from "@/lib/labels";
+import type { ReportSummary } from "@/lib/types";
 
-type FlagRow = {
+type DashFlag = {
   id: string;
   rule_code: string;
   severity: "WARNING" | "CRITICAL";
   message: string;
 };
 
-const NEXT = [
-  ["Milestone 3", "Editor penugasan, jadwal M1–M4, dan log harian."],
-  ["Milestone 4", "Meja persetujuan, audit, PDF, dan rekap tim."],
-];
+type DashReport = {
+  id: string;
+  user_id: string;
+  owner_name: string;
+  employee_code: string;
+  division: string;
+  period_name: string;
+  status: ReportSummary["status"];
+  critical_count: number;
+  warning_count: number;
+  flags: DashFlag[];
+};
+
+type Overview = {
+  period_name: string | null;
+  period_start: string | null;
+  period_end: string | null;
+  holidays: string[];
+  draft_count: number;
+  waiting_count: number;
+  critical_count: number;
+  warning_count: number;
+  reports: DashReport[];
+};
 
 export default function DashboardPage() {
   const { user } = useAuth();
-  const [periods, setPeriods] = useState<Period[]>([]);
-  const [reports, setReports] = useState<ReportSummary[]>([]);
+  const [overview, setOverview] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [flags, setFlags] = useState<Record<string, FlagRow[]>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  async function load() {
+    const next = await api<Overview>("/api/v1/reports/overview");
+    setOverview(next);
+  }
 
   useEffect(() => {
     if (!user) return;
-    Promise.all([api<Period[]>("/api/v1/periods"), api<ReportSummary[]>("/api/v1/reports")])
-      .then(([nextPeriods, nextReports]) => {
-        setPeriods(nextPeriods);
-        setReports(nextReports);
-      })
-      .catch((err: Error) => setError(err.message));
+    load().catch((err: Error) => setError(err.message));
   }, [user]);
 
-  const openPeriod = periods.find((period) => period.status === "OPEN");
-
-  async function reconcile(reportId: string, keepError = false) {
-    if (!keepError) setError(null);
+  async function reconcile(reportId: string) {
+    setBusyId(reportId);
+    setError(null);
     try {
-      const rows = await api<FlagRow[]>(`/api/v1/reports/${reportId}/reconcile`, { method: "POST" });
-      setFlags((current) => ({ ...current, [reportId]: rows }));
+      await api(`/api/v1/reports/${reportId}/reconcile`, { method: "POST" });
+      await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal merekonsiliasi");
+    } finally {
+      setBusyId(null);
     }
   }
 
   async function submit(reportId: string) {
+    setBusyId(reportId);
     setError(null);
     try {
-      const updated = await api<ReportSummary>(`/api/v1/reports/${reportId}/submit`, { method: "POST" });
-      setReports((current) => current.map((item) => (item.id === reportId ? updated : item)));
-      await reconcile(reportId);
+      await api(`/api/v1/reports/${reportId}/submit`, { method: "POST" });
+      await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Pengajuan ditolak");
-      await reconcile(reportId, true);
+      await load().catch(() => undefined);
+    } finally {
+      setBusyId(null);
     }
   }
 
+  const stats = [
+    ["Belum selesai", overview?.draft_count ?? 0],
+    ["Menunggu review", overview?.waiting_count ?? 0],
+    ["Kritis", overview?.critical_count ?? 0],
+    ["Peringatan", overview?.warning_count ?? 0],
+  ];
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-serif text-3xl tracking-tight">Dasbor</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {user?.role === "PERSONNEL" ? "Laporan yang terikat pada akun Anda." : "Periode berjalan dan laporan di tenant ini."}
-        </p>
-      </div>
-      {error && <p className="text-sm text-destructive">{error}</p>}
-      <div className="grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
-        <Card>
-          <CardHeader>
-            <CardDescription>Periode terbuka</CardDescription>
-            <CardTitle>{openPeriod ? openPeriod.name : "Belum ada periode terbuka"}</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3 text-sm">
-            {openPeriod ? (
-              <>
-                <p>
-                  {formatDate(openPeriod.start_date)} – {formatDate(openPeriod.end_date)}
-                </p>
-                <p className="text-muted-foreground">
-                  Hari libur tercatat: {openPeriod.holidays_json.length === 0 ? "tidak ada" : openPeriod.holidays_json.join(", ")}
-                </p>
-              </>
-            ) : (
-              <p className="text-muted-foreground">Admin dapat membuka periode dari menu Periode.</p>
+      <section className="overflow-hidden rounded-lg bg-sidebar text-sidebar-foreground">
+        <div className="grid gap-8 px-6 py-7 md:grid-cols-[1.3fr_0.9fr] md:px-8">
+          <div>
+            <p className="text-xs uppercase tracking-[0.2em] text-sidebar-foreground/55">Periode berjalan</p>
+            <h1 className="mt-3 max-w-xl font-serif text-4xl leading-tight tracking-tight">
+              {overview?.period_name ?? "Belum ada periode terbuka"}
+            </h1>
+            {overview?.period_start && overview.period_end && (
+              <p className="mt-4 text-sm text-sidebar-foreground/75">
+                {formatDate(overview.period_start)} – {formatDate(overview.period_end)}
+                {overview.holidays.length > 0 ? ` · Libur ${overview.holidays.map((day) => formatDate(day)).join(", ")}` : ""}
+              </p>
             )}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardDescription>Cakupan akses</CardDescription>
-            <CardTitle>{reports.length} laporan terlihat</CardTitle>
-          </CardHeader>
-          <CardContent className="text-sm text-muted-foreground">
-            Personel hanya melihat laporannya sendiri. Reviewer, project manager, dan admin melihat seluruh laporan di
-            tenant ini.
-          </CardContent>
-        </Card>
-      </div>
-      <Card>
-        <CardHeader>
-          <CardTitle>Laporan</CardTitle>
-          <CardDescription>
-            Pengajuan ditolak bila bobot penugasan belum 100. Pemeriksaan lain memakai berkas Excel yang sudah dikomit.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {reports.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Tidak ada laporan untuk akun ini.</p>
-          ) : (
-            <ul className="divide-y">
-              {reports.map((report) => {
-                const editable = report.status === "DRAFT" || report.status === "NEED_REVISION";
-                const maySubmit = editable && user && (isAdmin(user.role) || user.id === report.user_id);
-                return (
-                  <li key={report.id} className="space-y-2 py-3 text-sm">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div>
-                        <p className="font-medium">{report.owner_name}</p>
-                        <p className="text-muted-foreground">{report.period_name}</p>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge variant={report.status === "DRAFT" ? "muted" : report.status === "APPROVED" ? "success" : "default"}>
-                          {REPORT_STATUS_LABEL[report.status]}
-                        </Badge>
-                        <Button variant="outline" size="sm" onClick={() => reconcile(report.id)}>
-                          Periksa
-                        </Button>
-                        {maySubmit && (
-                          <Button size="sm" onClick={() => submit(report.id)}>
-                            Ajukan
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                    {(flags[report.id] ?? []).map((flag) => (
-                      <p key={flag.id} className={flag.severity === "CRITICAL" ? "text-destructive" : "text-amber-900"}>
-                        {flag.rule_code}: {flag.message}
-                      </p>
-                    ))}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
-      <div className="grid gap-3 md:grid-cols-2">
-        {NEXT.map(([title, copy]) => (
-          <div key={title} className="rounded-lg border border-dashed bg-card/60 p-4">
-            <p className="text-xs uppercase tracking-wide text-muted-foreground">{title}</p>
-            <p className="mt-2 text-sm">{copy}</p>
+            <p className="mt-4 max-w-lg text-sm leading-6 text-sidebar-foreground/70">
+              {user?.role === "PERSONNEL"
+                ? "Ajukan laporan bila bobot penugasan 100 dan tidak ada temuan kritis."
+                : "Buka laporan untuk melihat penugasan, jadwal M1–M4, dan absensi harian beserta temuannya."}
+            </p>
           </div>
-        ))}
+          <dl className="grid grid-cols-2 gap-px self-end overflow-hidden rounded-md bg-white/10">
+            {stats.map(([label, value]) => (
+              <div key={String(label)} className="bg-sidebar px-4 py-3">
+                <dt className="text-xs text-sidebar-foreground/60">{label}</dt>
+                <dd className="mt-1 font-serif text-3xl">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </section>
+
+      {error && <p className="text-sm text-destructive">{error}</p>}
+
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="font-serif text-2xl tracking-tight">Antrian laporan</h2>
+          <p className="text-sm text-muted-foreground">
+            {user?.role === "PERSONNEL" ? "Hanya laporan akun Anda." : "Seluruh personel pada periode ini."}
+          </p>
+        </div>
+        {user && isAdmin(user.role) && (
+          <Link href="/import" className="text-sm font-medium text-primary hover:underline">
+            Buka impor Excel
+          </Link>
+        )}
+      </div>
+
+      {!overview && !error && <p className="text-sm text-muted-foreground">Menyusun dasbor…</p>}
+
+      {overview && overview.reports.length === 0 && (
+        <p className="rounded-lg border border-dashed px-4 py-8 text-sm text-muted-foreground">
+          Belum ada laporan pada periode ini.
+        </p>
+      )}
+
+      <div className="space-y-3">
+        {overview?.reports.map((report) => {
+          const clean = report.critical_count === 0 && report.warning_count === 0;
+          const editable = report.status === "DRAFT" || report.status === "NEED_REVISION";
+          const maySubmit = editable && user && (isAdmin(user.role) || user.id === report.user_id);
+          const grouped = report.flags.reduce<Record<string, number>>((bag, flag) => {
+            bag[flag.rule_code] = (bag[flag.rule_code] ?? 0) + 1;
+            return bag;
+          }, {});
+          return (
+            <article key={report.id} className="rounded-lg border bg-card">
+              <div className="flex flex-wrap items-start justify-between gap-4 px-4 py-4">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-medium">{report.owner_name}</h3>
+                    <Badge variant={clean ? "success" : report.critical_count > 0 ? "danger" : "warning"}>
+                      {clean ? "Siap" : report.critical_count > 0 ? "Ada temuan kritis" : "Ada peringatan"}
+                    </Badge>
+                    <Badge variant={report.status === "DRAFT" ? "muted" : "default"}>{REPORT_STATUS_LABEL[report.status]}</Badge>
+                  </div>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {report.employee_code} · {report.division}
+                  </p>
+                  {!clean && (
+                    <p className="mt-2 text-sm">
+                      {Object.entries(grouped)
+                        .map(([code, count]) => `${count} ${RULE_LABEL[code] ?? code}`)
+                        .join(" · ")}
+                    </p>
+                  )}
+                </div>
+                <div className="flex gap-2">
+                  <Link href={`/reports/${report.id}`} className="inline-flex h-8 items-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground">
+                    Buka laporan
+                  </Link>
+                  <Button variant="outline" size="sm" disabled={busyId === report.id} onClick={() => reconcile(report.id)}>
+                    Periksa ulang
+                  </Button>
+                  {maySubmit && (
+                    <Button size="sm" disabled={busyId === report.id || report.critical_count > 0} onClick={() => submit(report.id)}>
+                      Ajukan
+                    </Button>
+                  )}
+                </div>
+              </div>
+              {report.flags.length > 0 && (
+                <ul className="space-y-1 border-t px-4 py-3 text-sm">
+                  {report.flags.slice(0, 4).map((flag) => (
+                    <li key={flag.id} className={flag.severity === "CRITICAL" ? "text-destructive" : "text-amber-950"}>
+                      <span className="font-medium">{RULE_LABEL[flag.rule_code] ?? flag.rule_code}. </span>
+                      {flag.message}
+                    </li>
+                  ))}
+                  {report.flags.length > 4 && (
+                    <li className="text-muted-foreground">{report.flags.length - 4} temuan lain tersimpan pada laporan ini.</li>
+                  )}
+                </ul>
+              )}
+            </article>
+          );
+        })}
       </div>
     </div>
   );

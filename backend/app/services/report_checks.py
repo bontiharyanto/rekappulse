@@ -16,6 +16,7 @@ from app.models.report import DailyLog, MonthlyReport, ReportAssignment
 from app.models.user import User
 from app.models.workflow import ApprovalLog, ReconciliationFlag
 from app.models.excel import ExternalExcelRecord, UploadedExcelBatch
+from app.services.audit import add_audit
 from app.services.reconciliation import (
     WEIGHT_SUM_INVALID,
     DailyFact,
@@ -123,6 +124,21 @@ def can_submit_report(user: User, report: MonthlyReport) -> bool:
     return user.role == UserRole.ADMIN or report.user_id == user.id
 
 
+def can_edit_report(user: User, report: MonthlyReport) -> bool:
+    editable = report.status in {ReportStatus.DRAFT, ReportStatus.NEED_REVISION}
+    return editable and (user.role == UserRole.ADMIN or report.user_id == user.id)
+
+
+def can_clarify_report(user: User, report: MonthlyReport) -> bool:
+    if report.status == ReportStatus.APPROVED:
+        return False
+    return user.role == UserRole.ADMIN or report.user_id == user.id
+
+
+def can_resolve_flag(user: User) -> bool:
+    return user.role in {UserRole.ADMIN, UserRole.REVIEWER_L1, UserRole.PROJECT_MANAGER}
+
+
 async def submit_report(db: AsyncSession, report: MonthlyReport, actor: User) -> Optional[str]:
     """Move a draft forward when weights sum to 100. Returns a blocking message otherwise."""
 
@@ -135,6 +151,7 @@ async def submit_report(db: AsyncSession, report: MonthlyReport, actor: User) ->
     )
     if blocking:
         return blocking
+    previous = report.status.value
     report.status = ReportStatus.SUBMITTED
     report.submitted_at = datetime.now(timezone.utc)
     db.add(
@@ -146,5 +163,13 @@ async def submit_report(db: AsyncSession, report: MonthlyReport, actor: User) ->
             comment=None,
             line_item_ref=None,
         )
+    )
+    add_audit(
+        db,
+        entity_name="monthly_reports",
+        entity_id=report.id,
+        changed_by=actor.id,
+        old={"status": previous},
+        new={"status": ReportStatus.SUBMITTED.value, "action": ApprovalAction.SUBMIT.value},
     )
     return None
